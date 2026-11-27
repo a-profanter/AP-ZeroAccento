@@ -1,0 +1,32 @@
+name: iOS
+on:
+  push:
+    paths: ['ios/**', '.github/workflows/ios.yml']
+  workflow_dispatch:
+
+jobs:
+  dsp-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: DSP-Tests (Linux)
+        run: |
+          swift --version
+          swiftc -O ios/AccentoZero.swiftpm/DSP.swift ios/DSPTests/main.swift -o dsptest
+          ./dsptest
+
+  build:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Xcode-Version
+        run: xcodebuild -version
+      - name: Schemes
+        working-directory: ios/AccentoZero.swiftpm
+        run: xcodebuild -list || true
+      - name: Build (iOS Simulator)
+        working-directory: ios/AccentoZero.swiftpm
+        run: |
+          set -o pipefail
+          xcodebuild -scheme "Accento Zero" -destination "generic/platform=iOS Simulator" \
+            -skipPackagePluginValidation CODE_SIGNING_ALLOWED=NO build 2>&1 | xcbeautify --renderer github-actions
