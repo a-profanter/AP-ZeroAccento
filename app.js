@@ -68,6 +68,13 @@
     ear: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5L6 9H3v6h3l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/></svg>'
   };
 
+  // ---------- Audio-Sitzung (iOS) ----------
+  // iOS schaltet Web Audio und Sprachausgabe im Lautlos-Modus stumm und leitet die Wiedergabe,
+  // solange das Mikrofon offen ist, auf den leisen Hörer um. Darum: Sitzungstyp setzen und das
+  // Mikrofon nach jeder Aufnahme schließen.
+  const audioSession = t => { try { if (navigator.audioSession) navigator.audioSession.type = t; } catch (_) {} };
+  audioSession('playback');
+
   // ---------- Aufnahme ----------
   const Rec = {
     ac: null, stream: null, finish: null,
@@ -75,6 +82,7 @@
       if (!this.ac) this.ac = new (window.AudioContext || window.webkitAudioContext)();
       if (this.ac.state !== 'running') await this.ac.resume();
       if (!this.stream || this.stream.getTracks().some(t => t.readyState !== 'live')) {
+        audioSession('play-and-record');
         this.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
       }
     },
@@ -92,6 +100,7 @@
           try { node.disconnect(); src.disconnect(); mute.disconnect(); } catch (_) {}
           const len = chunks.reduce((s, c) => s + c.length, 0), data = new Float32Array(len);
           let o = 0; for (const c of chunks) { data.set(c, o); o += c.length; }
+          this.release();
           resolve({ data, rate, started: started || !auto });
         };
         this.finish = done;
@@ -111,7 +120,7 @@
       });
     },
     stop() { if (this.finish) this.finish(); },
-    release() { if (this.stream) { this.stream.getTracks().forEach(t => t.stop()); this.stream = null; } }
+    release() { if (this.stream) { this.stream.getTracks().forEach(t => t.stop()); this.stream = null; } audioSession('playback'); }
   };
   function wavBlob(data, rate) {
     const n = data.length, buf = new ArrayBuffer(44 + n * 2), v = new DataView(buf);
@@ -137,11 +146,12 @@
   function playClip(clip) {
     if (!clip) return;
     try {
-      TTS.stop();
+      TTS.stop(); audioSession('playback');
       if (!player) { player = new Audio(); player.setAttribute('playsinline', ''); }
       if (player.src) URL.revokeObjectURL(player.src);
       player.src = URL.createObjectURL(wavBlob(clip.data, clip.rate));
-      player.play().catch(() => toast('Riproduzione non riuscita.'));
+      player.currentTime = 0;
+      player.play().catch(err => toast('Riproduzione non riuscita' + (err && err.name ? ' (' + err.name + ')' : '') + '.'));
     } catch (_) { toast('Riproduzione non riuscita.'); }
   }
 
@@ -157,12 +167,21 @@
       pick(); speechSynthesis.onvoiceschanged = pick;
     },
     speak(t, onend) {
-      if (!('speechSynthesis' in window)) { toast('Voce sintetica non disponibile.'); return; }
-      speechSynthesis.cancel();
+      const ss = window.speechSynthesis;
+      if (!ss || typeof SpeechSynthesisUtterance === 'undefined') { toast('Voce sintetica non disponibile su questo dispositivo.'); if (onend) onend(); return; }
+      audioSession('playback');
+      if (player && !player.paused) player.pause();
+      if (ss.speaking || ss.pending) ss.cancel();
       const u = new SpeechSynthesisUtterance(t);
-      u.lang = 'it-IT'; if (this.voice) u.voice = this.voice; u.rate = 0.95;
-      if (onend) u.onend = onend;
-      speechSynthesis.speak(u);
+      u.lang = 'it-IT'; if (this.voice) u.voice = this.voice; u.rate = 0.95; u.volume = 1;
+      let started = false, ended = false;
+      const fin = () => { if (!ended) { ended = true; if (onend) onend(); } };
+      u.onstart = () => { started = true; };
+      u.onend = fin;
+      u.onerror = e => { if (e && e.error !== 'interrupted' && e.error !== 'canceled') toast('Voce sintetica: errore (' + e.error + ').'); fin(); };
+      ss.speak(u);
+      if (ss.paused) ss.resume();
+      setTimeout(() => { if (!started && !ended && !ss.speaking) { toast('Nessun audio dalla voce sintetica. Controlla volume e voce italiana in Impostazioni › Accessibilità › Contenuto letto.'); fin(); } }, 2000);
     },
     stop() { if ('speechSynthesis' in window) speechSynthesis.cancel(); }
   };
@@ -388,6 +407,8 @@
         ${opt('Mostra trascrizione IPA', 'ipa', S.showIpa ? 'sì' : 'no')}
         ${opt('Calibra di nuovo la voce', 'calib', 'avvia')}
         ${opt('Diagnosi e / o', 'diag', 'avvia')}
+        ${opt('Prova audio: tono', 'audiotest', 'avvia')}
+        ${opt('Prova audio: voce sintetica', 'ttstest', 'avvia')}
         ${opt('Copia dati (per Claude)', 'export', 'copia')}
         ${opt('Cancella tutti i dati', 'reset', resetArm ? 'tocca di nuovo per confermare' : 'cancella', 'badc')}
       </div>
@@ -664,6 +685,13 @@
       case 'skip': case 'next': TTS.stop(); advance(); break;
       case 'again': sess.phase = 'ask'; sess.cur = null; render(); break;
       case 'play': playClip(lastClip); break;
+      case 'audiotest': {
+        const r = 44100, n = Math.floor(0.6 * r), d = new Float32Array(n);
+        for (let i = 0; i < n; i++) d[i] = 0.4 * Math.sin(2 * Math.PI * 660 * i / r) * Math.min(1, i / 800, (n - i) / 800);
+        playClip({ data: d, rate: r }); toast('Dovresti sentire un tono.');
+        break;
+      }
+      case 'ttstest': TTS.speak('Prova audio. Se mi senti, la voce sintetica funziona.'); break;
       case 'playseg': if (lastClip && sess && sess.cur && sess.cur.t0 != null) playClip(sliceClip(lastClip, sess.cur.t0, sess.cur.t1)); break;
       case 'say': TTS.speak(b.dataset.t); break;
       case 'quit': Rec.stop(); Rec.release(); TTS.stop(); busy = false; sess = null; view = 'home'; render(); break;
