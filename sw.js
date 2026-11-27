@@ -1,5 +1,5 @@
 // Accento Zero – Offline-Cache
-const V = 'az-v10';
+const V = 'az-v11';
 const SHELL = ['./', 'index.html', 'style.css', 'app.js', 'dsp.js', 'words.js', 'content.js', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/apple-touch-icon.png'];
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(V).then(c => c.addAll(SHELL.map(u => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting()));

@@ -96,4 +96,4 @@ a{color:var(--tint)}
 html.browser .tabbar button{min-height:40px;font-size:0;gap:0}
 html.browser .tabbar svg{width:22px;height:22px}
 html.browser #app{padding-bottom:calc(var(--safe-b) + 80px)}
-#app{padding-bottom:calc(var(--safe-b) + 100px)}
+#app{padding-bottom:calc(var(--safe-b) + 128px);min-height:100vh;min-height:100dvh}
