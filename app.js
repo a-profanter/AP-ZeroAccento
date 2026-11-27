@@ -15,8 +15,8 @@
   // ---------- Module und Übungen ----------
   const MODS = {
     eo: { name: 'e / o', long: 'e e o aperte e chiuse', fams: { E: 'e · é / è', O: 'o · ó / ò' }, lo: 'chiusa', hi: 'aperta', range: [-0.1, 1.1], margin: 0.07, def: { E: 0.42, O: 0.33 }, cal: true },
-    dop: { name: 'Doppie', long: 'Consonanti doppie', fams: { D: 'doppie' }, lo: 'scempia', hi: 'doppia', range: [0, 1], margin: 0.06, def: { D: 0.5 } },
-    rs: { name: 'Raddoppiamento', long: 'Raddoppiamento sintattico', fams: { R: 'raddoppiamento' }, lo: 'breve', hi: 'raddoppiata', range: [0, 1], margin: 0.06, def: { R: 0.45 } },
+    dop: { name: 'Doppie', long: 'Consonanti doppie', fams: { D: 'doppie' }, lo: 'scempia', hi: 'doppia', range: [0, 1], margin: 0.06, def: { D: 0.57 } },
+    rs: { name: 'Raddoppiamento', long: 'Raddoppiamento sintattico', fams: { R: 'raddoppiamento' }, lo: 'breve', hi: 'raddoppiata', range: [0, 1], margin: 0.06, def: { R: 0.5 } },
     sz: { name: 's e z', long: 's e z sorde e sonore', fams: { S: 's · sorda / sonora', Z: 'z · sorda / sonora' }, lo: 'sorda', hi: 'sonora', range: [0, 1], margin: 0.12, def: { S: 0.5, Z: 0.5 } },
     ptk: { name: 'p t k', long: 'p t k senza soffio', fams: { P: 'p t k' }, lo: 'senza soffio', hi: 'aspirata', range: [0, 0.1], margin: 0.008, fixed: { P: 0.035 } }
   };
