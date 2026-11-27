@@ -123,9 +123,16 @@
     return new Blob([buf], { type: 'audio/wav' });
   }
   let lastClip = null, player = null;
+  // Gemessenen Abschnitt herausschneiden, mit Ein-/Ausblenden, dreimal hintereinander
   function sliceClip(clip, t0, t1) {
-    const a = Math.max(0, Math.floor((t0 - 0.03) * clip.rate)), b = Math.min(clip.data.length, Math.ceil((t1 + 0.03) * clip.rate));
-    return { data: clip.data.slice(a, b), rate: clip.rate };
+    const a = Math.max(0, Math.floor((t0 - 0.05) * clip.rate)), b = Math.min(clip.data.length, Math.ceil((t1 + 0.05) * clip.rate));
+    const seg = clip.data.slice(a, b), n = seg.length, fade = Math.min(Math.floor(0.015 * clip.rate), n >> 2);
+    let peak = 0; for (let i = 0; i < n; i++) peak = Math.max(peak, Math.abs(seg[i]));
+    const g = peak > 0 ? Math.min(8, 0.8 / peak) : 1;
+    for (let i = 0; i < n; i++) { const w = i < fade ? i / fade : i > n - fade ? (n - i) / fade : 1; seg[i] *= w * g; }
+    const gap = Math.floor(0.25 * clip.rate), lead = Math.floor(0.1 * clip.rate), out = new Float32Array(lead + 3 * n + 2 * gap);
+    for (let k = 0; k < 3; k++) out.set(seg, lead + k * (n + gap));
+    return { data: out, rate: clip.rate };
   }
   function playClip(clip) {
     if (!clip) return;
