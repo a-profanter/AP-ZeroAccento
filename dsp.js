@@ -73,19 +73,19 @@ const DSP = (() => {
       const v = formants(x.subarray(f * H, f * H + N));
       fr.push(v ? [v[0], v[1], rms[f]] : null);
     }
-    const runs = []; let cur = [];
-    const close = () => {
+    const runs = []; let cur = [], cs = 0;
+    const close = end => {
       if (cur.length >= 3) {
         const c = cur.slice(Math.floor(cur.length * 0.2), Math.ceil(cur.length * 0.8));
-        runs.push({ f1: med(c.map(v => v[0])), f2: med(c.map(v => v[1])), e: cur.reduce((s, v) => s + v[2], 0), n: cur.length });
+        runs.push({ f1: med(c.map(v => v[0])), f2: med(c.map(v => v[1])), e: cur.reduce((s, v) => s + v[2], 0), n: cur.length, s: cs, end });
       }
       cur = [];
     };
-    for (const v of fr) {
+    fr.forEach((v, f) => {
       if (v && cur.length && Math.abs(v[0] - cur[cur.length - 1][0]) < 90 && Math.abs(v[1] - cur[cur.length - 1][1]) < 220) cur.push(v);
-      else { close(); if (v) cur = [v]; }
-    }
-    close();
+      else { close(f); if (v) { cur = [v]; cs = f; } }
+    });
+    close(fr.length);
     return { runs, voiced };
   }
 
@@ -112,10 +112,14 @@ const DSP = (() => {
     const notA = r => Math.hypot(bark(r.f1) - bark(a.f1), bark(r.f2) - bark(a.f2)) > 1.2;
     const ok = E ? runs.filter(r => r.f2 > 0.95 * a.f2 && r.f1 > 0.85 * i.f1 && notA(r))
                  : runs.filter(r => r.f2 < 0.95 * a.f2 && r.f1 > 0.85 * u.f1 && notA(r));
-    // Alle Übungswörter sind auf der ersten Silbe betont: ersten kräftigen passenden Vokal nehmen
+    // Alle Übungswörter sind auf der ersten Silbe betont: im vorderen Teil des Wortes den längsten
+    // kräftigen passenden Vokal nehmen (kurze Übergänge wie ein r oder l am Anfang fallen so weg)
     const maxMean = Math.max(0, ...runs.map(r => r.e / r.n));
-    const strong = ok.filter(r => r.e / r.n >= 0.5 * maxMean);
-    const pick = strong[0] || ok.reduce((b, r) => (!b || r.e > b.e ? r : b), null);
+    const w0 = Math.min(...runs.map(r => r.s)), w1 = Math.max(...runs.map(r => r.end));
+    const strong = ok.filter(r => r.e / r.n >= 0.5 * maxMean && r.s < w0 + 0.6 * (w1 - w0));
+    const pool = strong.length ? strong : ok;
+    const maxN = Math.max(0, ...pool.map(r => r.n));
+    const pick = pool.find(r => r.n >= Math.max(6, 0.4 * maxN)) || pool.reduce((b, r) => (!b || r.n > b.n ? r : b), null);
     if (!pick) return { err: 'novowel' };
     const P = E ? i : u;
     const ax = bark(a.f1) - bark(P.f1), ay = bark(a.f2) - bark(P.f2);
