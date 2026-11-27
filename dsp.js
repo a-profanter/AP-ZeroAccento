@@ -145,5 +145,85 @@ const DSP = (() => {
     return { acc: best / list.length, t: (r.s + r.e) / 200 };
   }
 
-  return { analyse, calibVowel, calibOk, openness, resample, bestSplit, med };
+
+  // ---------- Dauer, Stimmhaftigkeit, Aspiration ----------
+  function frameFeat(x) {
+    const nf = Math.floor((x.length - N) / H);
+    if (nf < 10) return null;
+    const rms = new Float64Array(nf), zc = new Float64Array(nf);
+    for (let f = 0; f < nf; f++) {
+      let s = 0, z = 0; const o = f * H;
+      for (let i = 0; i < N; i++) { s += x[o + i] ** 2; if (i && (x[o + i] >= 0) !== (x[o + i - 1] >= 0)) z++; }
+      rms[f] = Math.sqrt(s / N); zc[f] = z / N;
+    }
+    const db = Array.from(rms, v => 20 * Math.log10(v + 1e-9));
+    return { nf, rms, zc, db, fl: quant(db, 0.1), pk: quant(db, 0.98) };
+  }
+  // Vokalinseln: laute, stimmhafte Abschnitte (Frames à 10 ms)
+  function vowelIslands(F) {
+    const thr = F.pk - 9, out = []; let st = -1;
+    for (let f = 0; f <= F.nf; f++) {
+      const on = f < F.nf && F.db[f] > thr && F.zc[f] < 0.2;
+      if (on && st < 0) st = f;
+      if (!on && st >= 0) { out.push([st, f]); st = -1; }
+    }
+    const m = [];
+    for (const s of out) { if (m.length && s[0] - m[m.length - 1][1] <= 2) m[m.length - 1][1] = s[1]; else m.push(s); }
+    return m.filter(s => s[1] - s[0] >= 3);
+  }
+  // Periodizität eines Abschnitts (0..1)
+  function periodicity(x, o, n) {
+    const y = new Float64Array(n);
+    for (let i = 0; i < n; i++) { let s = 0; for (let k = 0; k < 6; k++) s += x[o + i + k] || 0; y[i] = s / 6; }
+    let best = 0;
+    for (let L = 37; L <= Math.min(147, n - 40); L++) {
+      let a = 0, b = 0, c = 0;
+      for (let i = 0; i + L < n; i++) { a += y[i] * y[i + L]; b += y[i] * y[i]; c += y[i + L] * y[i + L]; }
+      const r = a / Math.sqrt(b * c + 1e-12); if (r > best) best = r;
+    }
+    return best;
+  }
+  // Doppie / Raddoppiamento: Anteil der Konsonantendauer an Vokal + Konsonant
+  function gemination(x) {
+    const F = frameFeat(x);
+    if (!F || F.pk - F.fl < 15) return { err: 'silence' };
+    const isl = vowelIslands(F);
+    if (isl.length < 2) return { err: 'novowel' };
+    const [v1, v2] = isl, C = v2[0] - v1[1], V = v1[1] - v1[0];
+    if (C < 2) return { err: 'novowel' };
+    return { p: C / (C + V), c: C * H / FS, v: V * H / FS };
+  }
+  // s/z: Anteil stimmhafter Frames im Konsonanten zwischen erstem und zweitem Vokal
+  function voicing(x) {
+    const F = frameFeat(x);
+    if (!F || F.pk - F.fl < 15) return { err: 'silence' };
+    const isl = vowelIslands(F);
+    if (isl.length < 2) return { err: 'novowel' };
+    let a = isl[0][1], b = isl[1][0];
+    if (b - a < 2) return { err: 'novowel' };
+    if (b - a > 4) { a++; b--; }
+    let v = 0;
+    for (let f = a; f < b; f++) if (F.db[f] > F.fl + 3 && periodicity(x, f * H, N) > 0.45) v++;
+    return { p: v / (b - a), c: (b - a) * H / FS };
+  }
+  // p t k: Voice Onset Time (Sekunden) am Wortanfang
+  function vot(x) {
+    const F = frameFeat(x);
+    if (!F || F.pk - F.fl < 15) return { err: 'silence' };
+    const on = F.db.findIndex(d => d > F.fl + 0.5 * (F.pk - F.fl));
+    if (on < 0) return { err: 'novowel' };
+    const noise = Math.pow(10, F.fl / 20), peak = Math.pow(10, F.pk / 20);
+    const s0 = Math.max(0, (on - 12) * H), s1 = Math.min(x.length - 1, (on + 4) * H);
+    let burst = -1;
+    for (let s = s0; s < s1; s++) if (Math.abs(x[s]) > Math.max(8 * noise, 0.05 * peak)) { burst = s; break; }
+    if (burst < 0) return { err: 'novowel' };
+    const W = 220, step = 27;
+    for (let s = burst; s + W < x.length && s < burst + 0.2 * FS; s += step) {
+      let e = 0, z = 0; for (let i = 0; i < W; i++) { e += x[s + i] ** 2; if (i && (x[s + i] >= 0) !== (x[s + i - 1] >= 0)) z++; }
+      if (Math.sqrt(e / W) > 0.15 * peak && z / W < 0.2 && periodicity(x, s, W) > 0.7) return { p: (s - burst) / FS };
+    }
+    return { err: 'novowel' };
+  }
+
+  return { analyse, calibVowel, calibOk, openness, resample, bestSplit, med, gemination, voicing, vot };
 })();

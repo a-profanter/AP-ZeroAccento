@@ -57,3 +57,5 @@ button{font:inherit;color:inherit;border:0;background:none;cursor:pointer}
 .stat .big{font-size:30px;font-weight:800}
 .spacer{flex:1}
 a{color:var(--blue)}
+button.hero,button.card{width:100%;font:inherit;text-align:left}
+button.li{background:none;color:inherit}
