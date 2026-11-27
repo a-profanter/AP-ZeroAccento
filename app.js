@@ -69,46 +69,57 @@
   };
 
   // ---------- Audio-Sitzung (iOS) ----------
-  // iOS schaltet Web Audio und Sprachausgabe im Lautlos-Modus stumm und leitet die Wiedergabe,
-  // solange das Mikrofon offen ist, auf den leisen Hörer um. Darum: Sitzungstyp setzen und das
-  // Mikrofon nach jeder Aufnahme schließen.
-  const audioSession = t => { try { if (navigator.audioSession) navigator.audioSession.type = t; } catch (_) {} };
+  // Wiedergabe: Typ "playback" (spielt auch im Lautlos-Modus, über den Lautsprecher).
+  // Aufnahme: für jede Aufnahme einen frischen AudioContext im Typ "play-and-record" anlegen
+  // und danach vollständig schließen. Den Typ nie umschalten, solange ein AudioContext läuft,
+  // sonst unterbricht iOS ihn und das Mikrofon liefert nur Stille.
+  const audioSession = t => { try { if (navigator.audioSession && navigator.audioSession.type !== t) navigator.audioSession.type = t; } catch (_) {} };
   audioSession('playback');
 
   // ---------- Aufnahme ----------
   const Rec = {
-    ac: null, stream: null, finish: null,
-    async ensure() {
-      if (!this.ac) this.ac = new (window.AudioContext || window.webkitAudioContext)();
-      if (this.ac.state !== 'running') await this.ac.resume();
-      if (!this.stream || this.stream.getTracks().some(t => t.readyState !== 'live')) {
-        audioSession('play-and-record');
-        this.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
-      }
+    ac: null, stream: null, finish: null, nodes: null,
+    async open() {
+      this.close();
+      audioSession('play-and-record');
+      const ac = new (window.AudioContext || window.webkitAudioContext)();
+      this.ac = ac;
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
+      this.stream = stream;
+      if (ac.state !== 'running') { try { await ac.resume(); } catch (_) {} }
+    },
+    close() {
+      if (this.nodes) { try { this.nodes.forEach(n => n.disconnect()); } catch (_) {} this.nodes = null; }
+      if (this.stream) { this.stream.getTracks().forEach(t => t.stop()); this.stream = null; }
+      if (this.ac) { try { this.ac.close(); } catch (_) {} this.ac = null; }
+      audioSession('playback');
     },
     async record(maxSec, auto = true) {
-      await this.ensure();
+      if (player && !player.paused) player.pause();
+      TTS.stop();
+      await this.open();
       const ac = this.ac, src = ac.createMediaStreamSource(this.stream);
       const node = ac.createScriptProcessor(4096, 1, 1), mute = ac.createGain();
       mute.gain.value = 0; src.connect(node); node.connect(mute); mute.connect(ac.destination);
+      this.nodes = [src, node, mute];
       const chunks = [], rate = ac.sampleRate, bufSec = 4096 / rate;
-      let floor = null, started = false, quiet = 0, total = 0, n = 0;
+      let floor = null, started = false, quiet = 0, total = 0, n = 0, maxAbs = 0;
       return new Promise(resolve => {
         const done = () => {
           if (!this.finish) return;
           this.finish = null;
-          try { node.disconnect(); src.disconnect(); mute.disconnect(); } catch (_) {}
           const len = chunks.reduce((s, c) => s + c.length, 0), data = new Float32Array(len);
           let o = 0; for (const c of chunks) { data.set(c, o); o += c.length; }
-          this.release();
-          resolve({ data, rate, started: started || !auto });
+          this.close();
+          resolve({ data, rate, started: started || !auto, dead: maxAbs < 1e-4 });
         };
         this.finish = done;
         node.onaudioprocess = e => {
           const d = e.inputBuffer.getChannelData(0);
           chunks.push(new Float32Array(d));
-          let s = 0; for (let i = 0; i < d.length; i++) s += d[i] * d[i];
+          let s = 0; for (let i = 0; i < d.length; i++) { s += d[i] * d[i]; const a = d[i] < 0 ? -d[i] : d[i]; if (a > maxAbs) maxAbs = a; }
           const r = Math.sqrt(s / d.length); n++; total += bufSec;
+          if (total > 1.5 && maxAbs < 1e-4) { done(); return; }   // Mikrofon liefert nur Nullen
           if (n <= 3) { floor = floor == null ? r : Math.min(floor, r); return; }
           if (auto) {
             if (!started && r > Math.max(floor * 4, 0.006)) started = true;
@@ -120,7 +131,7 @@
       });
     },
     stop() { if (this.finish) this.finish(); },
-    release() { if (this.stream) { this.stream.getTracks().forEach(t => t.stop()); this.stream = null; } audioSession('playback'); }
+    release() { if (!this.finish) this.close(); }
   };
   function wavBlob(data, rate) {
     const n = data.length, buf = new ArrayBuffer(44 + n * 2), v = new DataView(buf);
@@ -146,6 +157,7 @@
   function playClip(clip) {
     if (!clip) return;
     try {
+      if (Rec.finish) return;
       TTS.stop(); audioSession('playback');
       if (!player) { player = new Audio(); player.setAttribute('playsinline', ''); }
       if (player.src) URL.revokeObjectURL(player.src);
@@ -168,6 +180,7 @@
     },
     speak(t, onend) {
       const ss = window.speechSynthesis;
+      if (Rec.finish) return;
       if (!ss || typeof SpeechSynthesisUtterance === 'undefined') { toast('Voce sintetica non disponibile su questo dispositivo.'); if (onend) onend(); return; }
       audioSession('playback');
       if (player && !player.paused) player.pause();
@@ -238,6 +251,7 @@
   }
 
   async function measure(it, clip) {
+    if (clip.dead) return { err: 'dead' };
     if (!clip.started) return { err: 'silence' };
     const x = await DSP.resample(clip.data, clip.rate);
     if (it.m === 'eo') return DSP.openness(x, it.f, S.cal);
@@ -435,8 +449,8 @@
       busy = false;
       if (view !== 'calib') return;
       const x = await DSP.resample(clip.data, clip.rate);
-      const r = clip.started ? DSP.calibVowel(x) : null;
-      if (!r) { renderCalib('Non ho misurato la vocale. Tienila più a lungo e più forte.'); return; }
+      const r = clip.started && !clip.dead ? DSP.calibVowel(x) : null;
+      if (!r) { renderCalib(clip.dead ? 'Il microfono non ha registrato audio. Tocca di nuovo; se succede ancora, chiudi e riapri l’app.' : 'Non ho misurato la vocale. Tienila più a lungo e più forte.'); return; }
       calTmp[CAL[calStep][0]] = r;
       if (calStep < 2) { calStep++; renderCalib(); return; }
       if (!DSP.calibOk(calTmp)) { calStep = 0; calTmp = {}; renderCalib('Le tre vocali non tornano. Riproviamo, con vocali ben distinte.'); return; }
@@ -493,7 +507,7 @@
         <div class="word"${small}>${esc(it.w)}</div>
         <div class="ipa">${S.showIpa && !diag ? '[' + esc(it.ipa) + '] · ' : ''}${it.note ? esc(it.note) : (diag ? 'leggi come in dizione' : label(it))}</div>
         ${say}<div class="spacer"></div>
-        ${c && c.err ? `<div class="card" style="text-align:center">${c.err === 'silence' ? 'Non ho sentito niente. Avvicina il telefono e riprova.' : 'Non riesco a misurare bene. Parla chiaro e un po’ più lentamente.'}</div>` : ''}
+        ${c && c.err ? `<div class="card" style="text-align:center">${c.err === 'dead' ? 'Il microfono non ha registrato audio. Tocca di nuovo; se succede ancora, chiudi e riapri l’app.' : c.err === 'silence' ? 'Non ho sentito niente. Avvicina il telefono e riprova.' : 'Non riesco a misurare bene. Parla chiaro e un po’ più lentamente.'}</div>` : ''}
         <button class="mic${sess.phase === 'rec' ? ' rec' : ''}" data-act="rec" aria-label="${sess.phase === 'rec' ? 'Ferma' : 'Registra'}">${sess.phase === 'rec' ? I.stop : I.mic}</button>
         <div class="mute" style="text-align:center;font-size:14px">${sess.phase === 'rec' ? 'Sto ascoltando…' : 'Tocca e pronuncia'}</div>
         ${diag ? '' : '<button class="btn sec" data-act="skip">Salta</button>'}`;
