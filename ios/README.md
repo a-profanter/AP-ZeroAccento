@@ -14,7 +14,7 @@ Ohne bezahltes Entwicklerkonto läuft die App 7 Tage, danach erneut mit ▶︎ i
 
 ## Stimme
 Die App nimmt automatisch die beste installierte italienische Frauenstimme. Für die natürlichste Stimme:
-*Einstellungen › Bedienungshilfen › Gesprochene Inhalte › Stimmen › Italienisch › Federica (Premium)* laden.
+*Einstellungen › Bedienungshilfen › „Read & Speak“ (bis iOS 18: Gesprochene Inhalte) › Stimmen › Italienisch › Federica (Premium)* laden.
 
 ## Daten aus der Web-App übernehmen
 Web-App: *Progressi › Copia dati*. iOS-App: *Progressi › Importa dati dalla web app* › einfügen.
