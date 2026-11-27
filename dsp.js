@@ -118,13 +118,16 @@ const DSP = (() => {
     const w0 = Math.min(...runs.map(r => r.s)), w1 = Math.max(...runs.map(r => r.end));
     const strong = ok.filter(r => r.e / r.n >= 0.5 * maxMean && r.s < w0 + 0.6 * (w1 - w0));
     const pool = strong.length ? strong : ok;
-    const maxN = Math.max(0, ...pool.map(r => r.n));
-    const pick = pool.find(r => r.n >= Math.max(6, 0.4 * maxN)) || pool.reduce((b, r) => (!b || r.n > b.n ? r : b), null);
+    // Unter den ausreichend langen Abschnitten den ersten kräftigen nehmen: der betonte Vokal ist
+    // lauter als l, r, m, n, die ebenfalls stimmhaft sind und stabile Formanten haben können
+    const longEnough = pool.filter(r => r.n >= 6), base = longEnough.length ? longEnough : pool;
+    const top = Math.max(...base.map(r => r.e / r.n));
+    const pick = base.find(r => r.e / r.n >= 0.55 * top);
     if (!pick) return { err: 'novowel' };
     const P = E ? i : u;
     const ax = bark(a.f1) - bark(P.f1), ay = bark(a.f2) - bark(P.f2);
     const vx = bark(pick.f1) - bark(P.f1), vy = bark(pick.f2) - bark(P.f2);
-    return { p: (vx * ax + vy * ay) / (ax * ax + ay * ay), f1: pick.f1, f2: pick.f2 };
+    return { p: (vx * ax + vy * ay) / (ax * ax + ay * ay), f1: pick.f1, f2: pick.f2, t0: pick.s * H / FS, t1: (pick.end * H + N) / FS };
   }
 
   // Auf 11025 Hz umrechnen

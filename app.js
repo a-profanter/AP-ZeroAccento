@@ -123,6 +123,10 @@
     return new Blob([buf], { type: 'audio/wav' });
   }
   let lastClip = null, player = null;
+  function sliceClip(clip, t0, t1) {
+    const a = Math.max(0, Math.floor((t0 - 0.03) * clip.rate)), b = Math.min(clip.data.length, Math.ceil((t1 + 0.03) * clip.rate));
+    return { data: clip.data.slice(a, b), rate: clip.rate };
+  }
   function playClip(clip) {
     if (!clip) return;
     try {
@@ -471,7 +475,7 @@
       const j = judge(it, c.p);
       body = `<div style="text-align:center;margin-top:8px"><div class="word" style="font-size:${it.w.length > 9 ? 36 : 44}px">${esc(it.w)}</div><div class="ipa">[${esc(it.ipa)}] · ${label(it)}</div></div>
         <div class="card"><div class="verdict ${j === 'top' ? 'good' : j === 'quasi' ? 'warn' : 'badc'}">${j === 'top' ? 'Perfetto!' : j === 'quasi' ? 'Quasi.' : 'Non ancora.'}</div>
-        ${meter(it, c.p)}<p style="margin:10px 0 0">${tip(it, j)}</p><p class="mute" style="margin:8px 0 0;font-size:12px">${detail(it, c)} · soglia ${showVal(it.m, thr(it.m, it.f))}</p></div>
+        ${meter(it, c.p)}<p style="margin:10px 0 0">${tip(it, j)}</p><p class="mute" style="margin:8px 0 0;font-size:12px">${detail(it, c)} · soglia ${showVal(it.m, thr(it.m, it.f))}</p>${c.t0 != null ? `<button class="tag tint" data-act="playseg" style="margin-top:10px;min-height:36px;padding:0 12px">${I.play} Ascolta il suono misurato</button>` : ''}</div>
         ${sess.combo >= 3 ? `<div style="text-align:center;font-weight:700">${I.flame} ${sess.combo} di fila</div>` : ''}
         <div class="spacer"></div>
         <div class="grid2"><button class="btn sec" data-act="play">${I.play} La tua voce</button>${TTS_OK[it.m] ? `<button class="btn sec" data-act="say" data-t="${esc(it.w)}">${I.ear} Modello</button>` : `<button class="btn sec" data-act="again">Riprova</button>`}</div>
@@ -653,6 +657,7 @@
       case 'skip': case 'next': TTS.stop(); advance(); break;
       case 'again': sess.phase = 'ask'; sess.cur = null; render(); break;
       case 'play': playClip(lastClip); break;
+      case 'playseg': if (lastClip && sess && sess.cur && sess.cur.t0 != null) playClip(sliceClip(lastClip, sess.cur.t0, sess.cur.t1)); break;
       case 'say': TTS.speak(b.dataset.t); break;
       case 'quit': Rec.stop(); Rec.release(); TTS.stop(); busy = false; sess = null; view = 'home'; render(); break;
       case 'ipa': S.showIpa = !S.showIpa; save(); render(); break;
