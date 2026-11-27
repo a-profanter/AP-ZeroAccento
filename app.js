@@ -41,7 +41,8 @@
 
   // ---------- Speicher ----------
   const KEY = 'accentozero.v1';
-  let S = { cal: null, hist: [], days: [], diagDone: false, showIpa: true, xp: 0, srs: {}, newDay: '', newCount: 0, read: [] };
+  const FRESH = () => ({ cal: null, hist: [], days: [], diagDone: false, showIpa: true, xp: 0, srs: {}, newDay: '', newCount: 0, read: [], sessions: [], lexDays: [], readDays: [] });
+  let S = FRESH();
   try { const raw = localStorage.getItem(KEY); if (raw) S = Object.assign(S, JSON.parse(raw)); } catch (_) {}
   S.hist = S.hist.filter(h => h && h.p != null).map(h => h.m ? h : { id: 'eo:' + h.w, m: 'eo', f: famOf(h.v), t: isClosed(h.v), p: h.p, ts: h.ts });
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (_) {} };
@@ -57,6 +58,10 @@
     book: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2z"/><path d="M4 19V5"/></svg>',
     text: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M4 11h16M4 16h10"/></svg>',
     chart: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>',
+    flag: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 21V4"/><path d="M5 4h11l-2 4 2 4H5"/></svg>',
+    chev: '<svg class="chev" width="9" height="15" viewBox="0 0 9 15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1.5 1.5l6 6-6 6"/></svg>',
+    lock: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>',
+    check: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l5 5 9-10"/></svg>',
     play: '<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4l13 8-13 8z"/></svg>',
     ear: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5L6 9H3v6h3l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/></svg>'
   };
@@ -241,7 +246,9 @@
     const el = document.createElement('div'); el.className = 'toast'; el.setAttribute('role', 'status'); el.textContent = t;
     document.body.appendChild(el); setTimeout(() => el.remove(), 2600);
   }
-  const nav = () => `<nav class="nav">${[['home', I.home, 'Oggi'], ['lessico', I.book, 'Lessico'], ['testi', I.text, 'Testi'], ['progress', I.chart, 'Progressi']].map(([k, ic, l]) => `<button data-act="go" data-to="${k}" class="${view === k ? 'on' : ''}">${ic}${l}</button>`).join('')}</nav>`;
+  const TABS = [['home', 'home', 'Oggi'], ['percorso', 'flag', 'Percorso'], ['lessico', 'book', 'Lessico'], ['testi', 'text', 'Testi'], ['progress', 'chart', 'Progressi']];
+  const TABOF = { home: 'home', percorso: 'percorso', lessico: 'lessico', flash: 'lessico', testi: 'testi', text: 'testi', progress: 'progress' };
+  const nav = () => `<nav class="tabbar" aria-label="Sezioni">${TABS.map(([k, ic, l]) => `<button data-act="go" data-to="${k}" class="${TABOF[view] === k ? 'on' : ''}" ${TABOF[view] === k ? 'aria-current="page"' : ''}>${I[ic]}${l}</button>`).join('')}</nav>`;
   function meter(it, p) {
     const M = MODS[it.m], t = thr(it.m, it.f), j = judge(it, p);
     const pos = v => Math.max(3, Math.min(97, (v - M.range[0]) / (M.range[1] - M.range[0]) * 100));
@@ -254,31 +261,95 @@
 
   // ---------- Screens ----------
   function render() {
-    ({ home: renderHome, progress: renderProgress, calib: renderCalib, run: renderRun, end: renderEnd, lessico: renderLessico, flash: renderFlash, testi: renderTesti, text: renderText })[view]();
+    ({ home: renderHome, percorso: renderPercorso, progress: renderProgress, calib: renderCalib, run: renderRun, end: renderEnd, lessico: renderLessico, flash: renderFlash, testi: renderTesti, text: renderText })[view]();
+    if (!$app.querySelector('.tabbar')) $app.insertAdjacentHTML('beforeend', nav());
   }
 
-  function modCard(m) {
+  const MCOL = { eo: ['#FF9500', 'è'], dop: ['#34C759', 'tt'], rs: ['#5856D6', 'a·k'], sz: ['#FF2D55', 'z'], ptk: ['#007AFF', 'p'] };
+  function modRow(m) {
     const M = MODS[m], s = stats(m), ok = available(m);
     const sub = !ok ? 'serve la calibrazione' : s.acc == null ? 'nuovo' : Math.round(s.acc * 100) + '% giuste';
-    return `<button class="card" data-act="mod" data-m="${m}" style="text-align:left;display:flex;flex-direction:column;gap:4px"><span class="eyebrow">${esc(M.name)}</span><span style="font-weight:700">${esc(M.long)}</span><span class="mute" style="font-size:14px">${sub}</span></button>`;
+    return `<button class="li ic" data-act="mod" data-m="${m}"><span class="lic" style="background:${MCOL[m][0]}">${MCOL[m][1]}</span><span>${esc(M.long)}<span class="sub">${sub}</span></span>${I.chev}</button>`;
+  }
+  // Percorso guidato
+  const STAGES = [
+    { id: 'cal', t: 'Calibra la voce', d: 'Tre vocali tenute, 20 secondi.', check: () => DSP.calibOk(S.cal), act: 'calib' },
+    { id: 'diag', t: 'Diagnosi e / o', d: '20 parole per trovare la tua soglia.', check: () => S.diagDone, act: 'diag' },
+    { id: 'eo', t: 'e e o aperte e chiuse', m: 'eo', need: 3, goal: 0.7 },
+    { id: 'dop', t: 'Le doppie', m: 'dop', need: 3, goal: 0.75 },
+    { id: 'rs', t: 'Il raddoppiamento sintattico', m: 'rs', need: 3, goal: 0.7 },
+    { id: 'sz', t: 's e z sorde e sonore', m: 'sz', need: 3, goal: 0.7 },
+    { id: 'ptk', t: 'p t k senza soffio', m: 'ptk', need: 2, goal: 0.75 },
+    { id: 'mix', t: 'Consolidamento', m: 'mix', need: 5, goal: 0.8 },
+    { id: 'pro', t: 'Livello professionale', m: 'mix', need: 5, goal: 0.88, days: true }
+  ];
+  function stageProg(st) {
+    if (st.check) return { n: st.check() ? 1 : 0, need: 1 };
+    const L = S.sessions.filter(x => x.n >= 5 && x.acc >= st.goal && (st.m === 'mix' ? x.kind === 'mixed' : x.kind === 'mod' && x.m === st.m));
+    const n = st.days ? new Set(L.map(x => x.d)).size : L.length;
+    return { n: Math.min(n, st.need), need: st.need };
+  }
+  const stageDone = st => { const p = stageProg(st); return p.n >= p.need; };
+  const curStage = () => STAGES.find(st => !stageDone(st)) || null;
+  function stageDesc(st) {
+    if (st.d && !st.goal) return st.d;
+    const g = Math.round(st.goal * 100);
+    if (st.days) return `Allenamenti misti con almeno ${g}% di giuste, in ${st.need} giorni diversi.`;
+    return st.m === 'mix' ? `${st.need} allenamenti misti con almeno ${g}% di giuste.` : `${st.need} sessioni del modulo con almeno ${g}% di giuste.`;
+  }
+  function stageBtn(st, cls) {
+    const act = st.act ? `data-act="${st.act}"` : st.m === 'mix' ? 'data-act="mixed"' : `data-act="mod" data-m="${st.m}"`;
+    return `<button class="btn ${cls || ''}" ${act}>${st.act === 'calib' ? 'Calibra' : st.act === 'diag' ? 'Inizia la diagnosi' : 'Inizia la sessione'}</button>`;
+  }
+  // Tagesziele als Ringe
+  function goals() {
+    const td = today();
+    const pron = S.sessions.filter(x => x.d === td && x.kind !== 'diag').length;
+    const lex = S.lexDays.includes(td) || dueCards().length === 0 ? 1 : 0;
+    const read = S.readDays.includes(td) ? 1 : 0;
+    return { pron: Math.min(1, pron / 2), pronN: pron, lex, read };
+  }
+  function rings(g) {
+    const ring = (r, v, col) => { const C = 2 * Math.PI * r; return `<circle cx="60" cy="60" r="${r}" fill="none" stroke="${col}" stroke-opacity=".22" stroke-width="12"/><circle cx="60" cy="60" r="${r}" fill="none" stroke="${col}" stroke-width="12" stroke-linecap="round" stroke-dasharray="${C}" stroke-dashoffset="${C * (1 - Math.max(0.001, v))}" transform="rotate(-90 60 60)"/>`; };
+    return `<svg width="120" height="120" viewBox="0 0 120 120" role="img" aria-label="Obiettivi di oggi">${ring(50, g.pron, 'var(--r1)')}${ring(36, g.lex, 'var(--r2)')}${ring(22, g.read, 'var(--r3)')}</svg>`;
   }
   function renderHome() {
-    const st = streak(), errs = errorIds().slice(0, 8), w = weakest();
+    const st = streak(), errs = errorIds().slice(0, 8), w = weakest(), g = goals(), cs = curStage();
     const word = LESSICO[dayIdx() % LESSICO.length], txt = TESTI[dayIdx() % TESTI.length];
     const due = dueCards().length;
+    const cp = cs ? stageProg(cs) : null;
     $app.innerHTML = `<section class="screen">
-      <div class="top"><div><div class="mute" style="font-size:13px">${new Date().toLocaleDateString('it-IT', { weekday: 'long', day: 'numeric', month: 'long' })}</div><h1 style="font-size:26px">Accento Zero</h1></div><span class="pill">${I.flame}${st}</span></div>
-      <div class="card" style="padding:12px 16px"><div class="row" style="font-size:14px"><b>Livello ${level()}</b><span class="mute">${S.xp} punti</span></div><div class="bar" style="margin-top:6px"><i style="width:${Math.round(levelProg() * 100)}%"></i></div></div>
-      <div class="hero"><div class="row"><span class="eyebrow">Allenamento di oggi</span><span style="font-weight:600;font-size:14px">12 esercizi · 5 min</span></div><h1>Focus: ${esc(MODS[w].long)}</h1><span>${errs.length ? 'Con le tue parole difficili: ' + esc(errs.slice(0, 3).map(id => byId[id].w).join(', ')) : 'Un mix di tutti i moduli.'}</span><button class="btn" data-act="mixed">Inizia</button></div>
-      ${!DSP.calibOk(S.cal) ? `<div class="card"><h2>Calibra la voce</h2><p class="mute" style="margin:6px 0 12px">Serve per misurare e e o aperte e chiuse. Tre vocali, 20 secondi.</p><button class="btn sec" data-act="calib" style="background:var(--track)">Calibra ora</button></div>`
-        : !S.diagDone ? `<div class="card"><h2>Diagnosi e / o</h2><p class="mute" style="margin:6px 0 12px">20 parole per trovare la tua soglia tra chiusa e aperta.</p><button class="btn sec" data-act="diag" style="background:var(--track)">Inizia la diagnosi</button></div>` : ''}
-      <h2>Moduli</h2>
-      <div class="grid2">${Object.keys(MODS).map(modCard).join('')}</div>
-      <div class="card" style="background:var(--blue);color:#fff"><div class="eyebrow" style="color:#E2E6FF">Parola del giorno</div><div class="row" style="align-items:center"><span class="big" style="font-size:26px">${esc(word.w)}</span><button class="icon" data-act="say" data-t="${esc(word.w + '. ' + word.ex)}" aria-label="Ascolta" style="background:#fff;color:var(--blue)">${I.ear}</button></div><div style="font-size:15px;opacity:.92">${esc(word.def)}</div></div>
-      <div class="grid2"><button class="card" data-act="opentext" data-id="${txt.id}" style="text-align:left"><span class="eyebrow">Testo del giorno</span><div style="font-weight:700;margin-top:4px">${esc(txt.titolo)}</div><div class="mute" style="font-size:14px">${esc(txt.tema)}</div></button>
-      <button class="card" data-act="go" data-to="lessico" style="text-align:left"><span class="eyebrow">Lessico</span><div class="big" style="font-size:30px;margin-top:2px">${due}</div><div class="mute" style="font-size:14px">da ripassare</div></button></div>
-      ${errs.length ? `<div class="card"><h2 style="margin-bottom:10px">Da sistemare</h2>${chips(errs)}</div>` : ''}
-      ${nav()}</section>`;
+      <div class="top"><div><div class="eyebrow">${new Date().toLocaleDateString('it-IT', { weekday: 'long', day: 'numeric', month: 'long' })}</div><h1>Oggi</h1></div><span class="pill">${I.flame}${st}</span></div>
+      <div class="card rings">${rings(g)}<div class="legend">
+        <div><b style="color:var(--r1)">Pronuncia</b>${g.pronN}/2 sessioni</div>
+        <div><b style="color:var(--r2)">Lessico</b>${g.lex ? 'ripasso fatto' : due + ' da ripassare'}</div>
+        <div><b style="color:var(--r3)">Lettura</b>${g.read ? 'testo letto' : 'testo da leggere'}</div></div></div>
+      ${cs ? `<div class="hero"><div class="row"><span class="eyebrow">Percorso · tappa ${STAGES.indexOf(cs) + 1} di ${STAGES.length}</span><span style="font-weight:600;font-size:15px">${cp.n}/${cp.need}</span></div><h1>${esc(cs.t)}</h1><span>${esc(stageDesc(cs))}</span>${stageBtn(cs, 'white')}</div>`
+        : `<div class="hero"><span class="eyebrow">Percorso completato</span><h1>Livello professionale</h1><span>Mantieni la forma con l’allenamento di ogni giorno.</span></div>`}
+      <div class="hero blue"><div class="row"><span class="eyebrow">Allenamento misto</span><span style="font-weight:600;font-size:15px">12 esercizi · 5 min</span></div><h2 style="font-size:24px">Focus: ${esc(MODS[w].long)}</h2><span>${errs.length ? 'Con le tue parole difficili: ' + esc(errs.slice(0, 3).map(id => byId[id].w).join(', ')) : 'Un mix di tutti i moduli.'}</span><button class="btn glassbtn" data-act="mixed">Inizia</button></div>
+      <div class="sect">Moduli</div>
+      <div class="list">${Object.keys(MODS).map(modRow).join('')}</div>
+      <div class="sect">Ogni giorno</div>
+      <div class="list">
+        <button class="li ic" data-act="say" data-t="${esc(word.w + '. ' + word.ex)}"><span class="lic" style="background:#5E5CE6">${I.ear}</span><span><b>${esc(word.w)}</b><span class="sub">${esc(word.def)}</span></span></button>
+        <button class="li ic" data-act="opentext" data-id="${txt.id}"><span class="lic" style="background:#00C7DA">${I.text}</span><span>${esc(txt.titolo)}<span class="sub">Testo del giorno · ${esc(txt.tema)}</span></span>${I.chev}</button>
+        <button class="li ic" data-act="go" data-to="lessico"><span class="lic" style="background:#7ED321">${I.book}</span><span>Lessico<span class="sub">${due} da ripassare</span></span>${I.chev}</button>
+      </div>
+      ${errs.length ? `<div class="sect">Da sistemare</div><div class="card">${chips(errs)}</div>` : ''}
+      <div class="card" style="padding:12px 18px"><div class="row" style="font-size:15px"><b>Livello ${level()}</b><span class="mute">${S.xp} punti</span></div><div class="bar" style="margin-top:8px"><i style="width:${Math.round(levelProg() * 100)}%"></i></div></div>
+      </section>`;
+  }
+  function renderPercorso() {
+    const cs = curStage();
+    const items = STAGES.map((st, i) => {
+      const done = stageDone(st), cur = st === cs, p = stageProg(st);
+      const node = `<span class="node ${done ? 'done' : cur ? 'cur' : ''}">${done ? I.check : cur ? i + 1 : I.lock}</span>`;
+      const body = `<div class="card" style="flex:1;${cur ? '' : 'opacity:' + (done ? 1 : 0.6)}"><div class="row"><b>${esc(st.t)}</b>${st.need ? `<span class="tag ${done ? 'ok' : cur ? 'tint' : ''}">${p.n}/${p.need}</span>` : done ? '<span class="tag ok">fatto</span>' : ''}</div><div class="mute" style="font-size:15px;margin-top:4px">${esc(stageDesc(st))}</div>${cur ? `<div style="margin-top:12px">${stageBtn(st)}</div>` : ''}</div>`;
+      return (i ? '<div class="rail"></div>' : '') + `<div class="step">${node}${body}</div>`;
+    }).join('');
+    $app.innerHTML = `<section class="screen"><div class="top"><h1>Percorso</h1></div>
+      <p class="mute" style="margin:-6px 4px 4px">Nove tappe, dall’accento al livello professionale. Ogni tappa si sblocca completando la precedente.</p>
+      <div>${items}</div></section>`;
   }
 
   function renderProgress() {
@@ -287,24 +358,26 @@
       const lines = Object.keys(M.fams).map(f => {
         const s = stats(m, f);
         if (s.acc == null) return `<div class="li"><span>${esc(M.fams[f])}</span><span class="mute">pochi dati</span></div>`;
-        const extra = m === 'ptk' ? `media ${Math.round(s.mean * 1000)} ms (meta < 35)` : s.gap != null ? `soglia ${fmt(thr(m, f))} · distanza ${fmt(s.gap)} · costanza ${s.kons}` : `soglia ${fmt(thr(m, f))}`;
-        return `<div class="li" style="flex-wrap:wrap;gap:4px"><span><b>${esc(M.fams[f])}</b> · ${Math.round(s.acc * 100)}%</span><span class="mute" style="font-size:13px">${extra}</span></div>`;
+        const extra = m === 'ptk' ? `media ${Math.round(s.mean * 1000)} ms · obiettivo sotto 35` : s.gap != null ? `soglia ${fmt(thr(m, f))} · distanza ${fmt(s.gap)} · costanza ${s.kons}` : `soglia ${fmt(thr(m, f))}`;
+        return `<div class="li"><span>${esc(M.fams[f])}<span class="sub">${extra}</span></span><b>${Math.round(s.acc * 100)}%</b></div>`;
       }).join('');
       const errs = errorIds(m);
-      return `<div class="card"><h2>${esc(M.long)}</h2><div class="list">${lines}</div>${errs.length ? `<div style="margin-top:10px">${chips(errs)}</div>` : ''}</div>`;
+      return `<div class="sect">${esc(M.long)}</div><div class="list">${lines}${errs.length ? `<div class="li">${chips(errs)}</div>` : ''}</div>`;
     }).join('');
+    const opt = (label, act, val, cls) => `<button class="li" data-act="${act}"><span>${label}</span><span class="${cls || 'mute'}">${val}</span></button>`;
     $app.innerHTML = `<section class="screen">
-      <h1>Progressi</h1>
+      <div class="top"><h1>Progressi</h1></div>
       <div class="grid2"><div class="card stat"><div class="eyebrow">Livello</div><div class="big">${level()}</div></div><div class="card stat"><div class="eyebrow">Giorni di fila</div><div class="big">${streak()}</div></div></div>
       ${blocks}
-      <div class="card"><h2>Impostazioni</h2><div class="list">
-        <div class="li"><span>Mostra trascrizione IPA</span><button class="tag" data-act="ipa" style="min-height:36px;padding:0 12px">${S.showIpa ? 'sì' : 'no'}</button></div>
-        <div class="li"><span>Calibra di nuovo la voce</span><button class="tag" data-act="calib" style="min-height:36px;padding:0 12px">avvia</button></div>
-        <div class="li"><span>Diagnosi e / o</span><button class="tag" data-act="diag" style="min-height:36px;padding:0 12px">avvia</button></div>
-        <div class="li"><span>Copia dati (per Claude)</span><button class="tag" data-act="export" style="min-height:36px;padding:0 12px">copia</button></div>
-        <div class="li"><span>Cancella tutti i dati</span><button class="tag no" data-act="reset" style="min-height:36px;padding:0 12px">${resetArm ? 'conferma' : 'cancella'}</button></div>
-      </div></div>
-      ${nav()}</section>`;
+      <div class="sect">Impostazioni</div>
+      <div class="list">
+        ${opt('Mostra trascrizione IPA', 'ipa', S.showIpa ? 'sì' : 'no')}
+        ${opt('Calibra di nuovo la voce', 'calib', 'avvia')}
+        ${opt('Diagnosi e / o', 'diag', 'avvia')}
+        ${opt('Copia dati (per Claude)', 'export', 'copia')}
+        ${opt('Cancella tutti i dati', 'reset', resetArm ? 'tocca di nuovo per confermare' : 'cancella', 'badc')}
+      </div>
+      </section>`;
   }
 
   // Kalibrierung
@@ -371,7 +444,7 @@
   function startSession(kind, m) {
     const items = kind === 'diag' ? DIAG.map(w => 'eo:' + w) : kind === 'mod' ? moduleItems(m) : mixedItems();
     const title = kind === 'diag' ? 'Diagnosi e / o' : kind === 'mod' ? MODS[m].name : 'Allenamento';
-    sess = { kind, title, items, idx: 0, res: [], pts: 0, combo: 0, phase: 'ask', cur: null };
+    sess = { kind, m: m || null, title, items, idx: 0, res: [], pts: 0, combo: 0, phase: 'ask', cur: null };
     view = 'run'; render();
   }
   function renderRun() {
@@ -400,7 +473,7 @@
         <div class="spacer"></div>
         <div class="grid2"><button class="btn sec" data-act="play">${I.play} La tua voce</button>${TTS_OK[it.m] ? `<button class="btn sec" data-act="say" data-t="${esc(it.w)}">${I.ear} Modello</button>` : `<button class="btn sec" data-act="again">Riprova</button>`}</div>
         ${TTS_OK[it.m] ? '<button class="btn sec" data-act="again">Riprova</button>' : ''}
-        <button class="btn or" data-act="next">${sess.idx + 1 < sess.items.length ? 'Avanti' : 'Fine'}</button>`;
+        <button class="btn" data-act="next">${sess.idx + 1 < sess.items.length ? 'Avanti' : 'Fine'}</button>`;
     }
     $app.innerHTML = `<section class="screen">
       <div class="top"><button class="icon" data-act="quit" aria-label="Chiudi">${I.x}</button>${segBar(sess.items.length, sess.idx)}<span class="mute" style="font-size:13px">${sess.idx + 1}/${sess.items.length}</span></div>
@@ -435,6 +508,9 @@
     Rec.release();
     if (!S.days.includes(today())) S.days.push(today());
     if (sess.kind === 'diag') S.diagDone = true;
+    const n = sess.res.length, ok = sess.res.filter(r => r.j && r.j !== 'no').length;
+    S.sessions.push({ d: today(), kind: sess.kind, m: sess.m || null, acc: sess.kind === 'diag' ? 1 : (n ? ok / n : 0), n });
+    if (S.sessions.length > 1000) S.sessions = S.sessions.slice(-1000);
     save(); view = 'end'; render();
   }
   function renderEnd() {
@@ -452,7 +528,8 @@
         <div class="card" style="padding:12px 16px"><div class="row" style="font-size:14px"><b>Livello ${level()}</b><span class="mute">${S.xp} punti</span></div><div class="bar" style="margin-top:6px"><i style="width:${Math.round(levelProg() * 100)}%"></i></div></div>
         ${bad.length ? `<div class="card"><h2 style="margin-bottom:10px">Da ripetere</h2>${chips(bad)}</div>` : ''}`;
     }
-    $app.innerHTML = `<section class="screen">${inner}<div class="spacer"></div><button class="btn" data-act="go" data-to="home">Torna a Oggi</button></section>`;
+    const cs = curStage();
+    $app.innerHTML = `<section class="screen">${inner}${cs ? `<div class="card"><div class="eyebrow">Percorso · prossima tappa</div><div class="row" style="margin-top:4px"><b>${esc(cs.t)}</b><span class="tag tint">${stageProg(cs).n}/${stageProg(cs).need}</span></div></div>` : ''}<div class="spacer"></div><button class="btn" data-act="go" data-to="home">Torna a Oggi</button></section>`;
   }
 
   // ---------- Lessico (Wiederholung mit Intervallen) ----------
@@ -467,17 +544,18 @@
     const due = dueCards(), learned = LESSICO.filter(l => S.srs[l.id] && S.srs[l.id].lv >= 4).length, seen = Object.keys(S.srs).length;
     const rows = LESSICO.map(l => {
       const st = S.srs[l.id], tag = !st ? '<span class="tag">nuova</span>' : st.lv >= 4 ? '<span class="tag ok">imparata</span>' : `<span class="tag">liv. ${st.lv}</span>`;
-      return `<button class="li" data-act="lexrow" data-id="${l.id}" style="width:100%;text-align:left;flex-wrap:wrap"><span style="font-weight:600">${esc(l.w)}</span>${tag}${lexOpen === l.id ? `<span style="flex-basis:100%;margin-top:6px">${esc(l.def)}<br><i class="mute">${esc(l.ex)}</i></span>` : ''}</button>`;
+      return `<button class="li" data-act="lexrow" data-id="${l.id}" style="flex-wrap:wrap"><span style="font-weight:600">${esc(l.w)}</span>${tag}${lexOpen === l.id ? `<span style="flex-basis:100%;font-size:15px">${esc(l.def)}<br><i class="mute">${esc(l.ex)}</i></span>` : ''}</button>`;
     }).join('');
     $app.innerHTML = `<section class="screen">
-      <h1>Lessico</h1>
-      <div class="hero" style="background:var(--ink);color:var(--bg)"><div class="row"><span class="big" style="font-size:24px">${due.length} da ripassare</span></div><span style="opacity:.8">${learned} imparate · ${seen} viste · ${LESSICO.length} in tutto</span><button class="btn or" data-act="flash" ${due.length ? '' : 'disabled'}>Ripassa</button></div>
-      <div class="card"><div class="list">${rows}</div></div>
-      ${nav()}</section>`;
+      <div class="top"><h1>Lessico</h1></div>
+      <div class="hero" style="background:linear-gradient(140deg,#7ED321,#34C759);box-shadow:0 12px 30px rgba(52,199,89,.25)"><h2 style="font-size:26px">${due.length} da ripassare</h2><span style="opacity:.9">${learned} imparate · ${seen} viste · ${LESSICO.length} in tutto</span><button class="btn white" data-act="flash" ${due.length ? '' : 'disabled'}>Ripassa</button></div>
+      <div class="list">${rows}</div>
+      </section>`;
   }
   function startFlash() { flash = { queue: shuffle(dueCards()), shown: false, done: 0, again: new Set() }; view = 'flash'; render(); }
   function renderFlash() {
     if (!flash.queue.length) {
+      if (!S.lexDays.includes(today())) { S.lexDays.push(today()); if (S.lexDays.length > 400) S.lexDays = S.lexDays.slice(-400); save(); }
       $app.innerHTML = `<section class="screen"><h1>Ripasso finito</h1><div class="card stat"><div class="eyebrow">Carte ripassate</div><div class="big">${flash.done}</div></div><div class="spacer"></div><button class="btn" data-act="go" data-to="lessico">Torna al lessico</button></section>`;
       return;
     }
@@ -489,7 +567,7 @@
       <div style="text-align:center"><button class="btn sec" data-act="say" data-t="${esc(l.w)}" style="min-height:44px;width:auto;display:inline-flex;padding:0 16px">${I.ear} Ascolta</button></div>
       ${flash.shown ? `<div class="card"><p style="margin:0 0 8px;font-size:17px">${esc(l.def)}</p><p class="mute" style="margin:0"><i>${esc(l.ex)}</i></p></div>` : ''}
       <div class="spacer"></div>
-      ${flash.shown ? `<div class="grid2" style="grid-template-columns:repeat(3,minmax(0,1fr))"><button class="btn sec" data-act="grade" data-g="0">Ancora</button><button class="btn sec" data-act="grade" data-g="1">Difficile</button><button class="btn or" data-act="grade" data-g="2">Facile</button></div>`
+      ${flash.shown ? `<div class="grid2" style="grid-template-columns:repeat(3,minmax(0,1fr))"><button class="btn sec" data-act="grade" data-g="0">Ancora</button><button class="btn sec" data-act="grade" data-g="1">Difficile</button><button class="btn" data-act="grade" data-g="2">Facile</button></div>`
         : '<button class="btn" data-act="reveal">Mostra il significato</button>'}
     </section>`;
   }
@@ -512,19 +590,19 @@
     lexRe.lastIndex = 0;
     while ((m = lexRe.exec(text))) {
       const hit = forms.find(x => x.f.toLowerCase() === m[0].toLowerCase());
-      out += esc(text.slice(last, m.index)) + `<button data-act="lex" data-id="${hit.id}" style="font:inherit;color:inherit;padding:0 2px;border-radius:5px;background:var(--or2);text-decoration:underline dotted;text-underline-offset:3px">${esc(m[0])}</button>`;
+      out += esc(text.slice(last, m.index)) + `<button data-act="lex" data-id="${hit.id}" style="font:inherit;color:inherit;padding:0 2px;border-radius:5px;background:var(--tintbg);text-decoration:underline dotted;text-underline-offset:3px">${esc(m[0])}</button>`;
       last = m.index + m[0].length;
     }
     return out + esc(text.slice(last));
   }
   function renderTesti() {
     const td = TESTI[dayIdx() % TESTI.length];
-    const rows = TESTI.map(t => `<button class="li" data-act="opentext" data-id="${t.id}" style="width:100%;text-align:left"><span><b>${esc(t.titolo)}</b> <span class="mute" style="font-size:13px">· ${esc(t.tema)}</span></span>${S.read.includes(t.id) ? '<span class="tag ok">letto</span>' : ''}</button>`).join('');
+    const rows = TESTI.map(t => `<button class="li" data-act="opentext" data-id="${t.id}"><span>${esc(t.titolo)}<span class="sub">${esc(t.tema)}</span></span>${S.read.includes(t.id) ? '<span class="tag ok">letto</span>' : I.chev}</button>`).join('');
     $app.innerHTML = `<section class="screen">
-      <h1>Testi</h1>
-      <button class="hero" data-act="opentext" data-id="${td.id}" style="text-align:left"><span class="eyebrow">Testo del giorno · ${esc(td.tema)}</span><h1>${esc(td.titolo)}</h1><span>Leggi ad alta voce, registra e riascolta. Tocca le espressioni evidenziate.</span></button>
-      <div class="card"><div class="list">${rows}</div></div>
-      ${nav()}</section>`;
+      <div class="top"><h1>Testi</h1></div>
+      <button class="hero" data-act="opentext" data-id="${td.id}" style="background:linear-gradient(140deg,#00C7DA,#007AFF);box-shadow:0 12px 30px rgba(0,122,255,.25)"><span class="eyebrow">Testo del giorno · ${esc(td.tema)}</span><h1>${esc(td.titolo)}</h1><span>Leggi ad alta voce, registra e riascolta. Tocca le espressioni evidenziate.</span></button>
+      <div class="list">${rows}</div>
+      </section>`;
   }
   function renderText() {
     const t = TESTI.find(x => x.id === textId), l = lexOpen ? LEX[lexOpen] : null;
@@ -532,10 +610,10 @@
       <div class="top"><button class="icon" data-act="go" data-to="testi" aria-label="Indietro">${I.back}</button><span class="eyebrow">${esc(t.tema)}</span><span style="width:44px"></span></div>
       <h1>${esc(t.titolo)}</h1>
       <div class="card" style="font-size:19px;line-height:1.7">${markup(t.testo)}</div>
-      ${l ? `<div class="card" style="background:var(--blue);color:#fff"><div class="row" style="align-items:center"><b style="font-size:18px">${esc(l.w)}</b><button class="icon" data-act="lexclose" aria-label="Chiudi" style="background:#fff;color:var(--blue)">${I.x}</button></div><p style="margin:6px 0">${esc(l.def)}</p><p style="margin:0 0 10px;opacity:.85"><i>${esc(l.ex)}</i></p><button class="btn" data-act="lexadd" data-id="${l.id}" style="background:#fff;color:var(--blue)" ${S.srs[l.id] ? 'disabled' : ''}>${S.srs[l.id] ? 'Già nel ripasso' : 'Aggiungi al ripasso'}</button></div>` : ''}
+      ${l ? `<div class="card" style="background:var(--tint);color:#fff"><div class="row" style="align-items:center"><b style="font-size:18px">${esc(l.w)}</b><button class="icon" data-act="lexclose" aria-label="Chiudi" style="background:#fff;color:var(--tint)">${I.x}</button></div><p style="margin:6px 0">${esc(l.def)}</p><p style="margin:0 0 10px;opacity:.85"><i>${esc(l.ex)}</i></p><button class="btn" data-act="lexadd" data-id="${l.id}" style="background:#fff;color:var(--tint)" ${S.srs[l.id] ? 'disabled' : ''}>${S.srs[l.id] ? 'Già nel ripasso' : 'Aggiungi al ripasso'}</button></div>` : ''}
       <div class="spacer"></div>
       <div class="grid2"><button class="btn sec" data-act="ttstext">${I.ear} ${ttsOn ? 'Stop' : 'Ascolta'}</button><button class="btn sec" data-act="playtext" ${textClip ? '' : 'disabled'}>${I.play} Riascoltati</button></div>
-      <button class="btn ${textRec ? 'or' : ''}" data-act="rectext">${textRec ? 'Ferma la registrazione' : 'Leggi e registra'}</button>
+      <button class="btn ${textRec ? 'red' : ''}" data-act="rectext">${textRec ? 'Ferma la registrazione' : 'Leggi e registra'}</button>
       <p class="mute" style="margin:0;font-size:13px;text-align:center">La lettura di modello usa la voce sintetica del telefono.</p>
     </section>`;
   }
@@ -548,6 +626,7 @@
       if (clip.data.length > 4000) {
         textClip = clip;
         if (!S.read.includes(textId)) { S.read.push(textId); S.xp += 5; }
+        if (!S.readDays.includes(today())) S.readDays.push(today());
         if (!S.days.includes(today())) S.days.push(today());
         save(); toast('Registrato. Riascoltati e confronta.');
       }
@@ -561,7 +640,7 @@
     const a = b.dataset.act;
     if (a !== 'reset') resetArm = false;
     switch (a) {
-      case 'go': TTS.stop(); ttsOn = false; if (textRec) Rec.stop(); view = b.dataset.to; sess = null; lexOpen = null; render(); break;
+      case 'go': TTS.stop(); ttsOn = false; Rec.stop(); Rec.release(); busy = false; textRec = false; view = b.dataset.to; sess = null; lexOpen = null; render(); break;
       case 'calib': calStep = 0; calTmp = {}; view = 'calib'; render(); break;
       case 'calrec': doCalRec(b); break;
       case 'diag': if (!DSP.calibOk(S.cal)) { toast('Prima la calibrazione.'); return; } startSession('diag'); break;
@@ -594,7 +673,7 @@
       case 'reset':
         if (!resetArm) { resetArm = true; render(); return; }
         resetArm = false;
-        S = { cal: null, hist: [], days: [], diagDone: false, showIpa: true, xp: 0, srs: {}, newDay: '', newCount: 0, read: [] };
+        S = FRESH();
         save(); toast('Dati cancellati.'); view = 'home'; render(); break;
     }
   });
