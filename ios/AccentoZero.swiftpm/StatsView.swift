@@ -36,7 +36,7 @@ struct StatsView: View {
                     LabeledContent("Voce in uso", value: audio.voiceDescription)
                     Button("Prova la voce") { audio.speak("Ciao! Sono la voce di Accento Zero. Buon allenamento.") }
                     if !audio.hasHighQualityVoice {
-                        Text("Per una voce più naturale scarica «Federica (Premium)» o «Alice (Migliorata)» in Impostazioni › Accessibilità › Leggi e pronuncia (prima: Contenuto letto) › Voci › Italiano. L’app la usa in automatico.")
+                        Text("Per una voce più naturale scarica «Federica (Premium)» o «Alice (Migliorata)» in Impostazioni › Accessibilità › la sezione con «Voci» (in iOS 26 si chiama «Read & Speak», prima «Contenuto letto») › Voci › Italiano. L’app la usa in automatico.")
                             .font(.footnote).foregroundStyle(.secondary)
                     }
                 }
