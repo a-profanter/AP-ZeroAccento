@@ -108,8 +108,10 @@ const DSP = (() => {
     const { runs, voiced } = analyse(x);
     if (!voiced) return { err: 'silence' };
     const { i, a, u } = cal, E = fam === 'E';
-    const ok = E ? runs.filter(r => r.f2 > 0.95 * a.f2 && r.f1 > 0.85 * i.f1)
-                 : runs.filter(r => r.f2 < 0.95 * a.f2 && r.f1 > 0.85 * u.f1);
+    // Abschnitte, die praktisch ein a sind (z. B. Endsilbe in véla), ausschließen
+    const notA = r => Math.hypot(bark(r.f1) - bark(a.f1), bark(r.f2) - bark(a.f2)) > 1.2;
+    const ok = E ? runs.filter(r => r.f2 > 0.95 * a.f2 && r.f1 > 0.85 * i.f1 && notA(r))
+                 : runs.filter(r => r.f2 < 0.95 * a.f2 && r.f1 > 0.85 * u.f1 && notA(r));
     const pick = ok.reduce((b, r) => (!b || r.e > b.e ? r : b), null);
     if (!pick) return { err: 'novowel' };
     const P = E ? i : u;
