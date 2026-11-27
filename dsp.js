@@ -112,7 +112,10 @@ const DSP = (() => {
     const notA = r => Math.hypot(bark(r.f1) - bark(a.f1), bark(r.f2) - bark(a.f2)) > 1.2;
     const ok = E ? runs.filter(r => r.f2 > 0.95 * a.f2 && r.f1 > 0.85 * i.f1 && notA(r))
                  : runs.filter(r => r.f2 < 0.95 * a.f2 && r.f1 > 0.85 * u.f1 && notA(r));
-    const pick = ok.reduce((b, r) => (!b || r.e > b.e ? r : b), null);
+    // Alle Übungswörter sind auf der ersten Silbe betont: ersten kräftigen passenden Vokal nehmen
+    const maxMean = Math.max(0, ...runs.map(r => r.e / r.n));
+    const strong = ok.filter(r => r.e / r.n >= 0.5 * maxMean);
+    const pick = strong[0] || ok.reduce((b, r) => (!b || r.e > b.e ? r : b), null);
     if (!pick) return { err: 'novowel' };
     const P = E ? i : u;
     const ax = bark(a.f1) - bark(P.f1), ay = bark(a.f2) - bark(P.f2);

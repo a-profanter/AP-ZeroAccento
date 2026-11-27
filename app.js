@@ -296,7 +296,7 @@
                : (famOf(it.v) === 'E' ? 'Troppo chiusa. Abbassa la mandibola, verso la a: come in «bène».' : 'Troppo chiusa. Apri la bocca, verso la a: come in «còsa».');
       body = `<div style="text-align:center;margin-top:8px"><div class="word" style="font-size:44px">${esc(it.w)}</div><div class="ipa">[${esc(it.ipa)}] · ${vowelName(it.v)}</div></div>
         <div class="card"><div class="verdict ${j === 'top' ? 'good' : j === 'quasi' ? 'warn' : 'badc'}">${j === 'top' ? 'Perfetto!' : j === 'quasi' ? 'Quasi.' : 'Non ancora.'}</div>
-        ${meter(c.p, t, it.v)}<p style="margin:10px 0 0">${tip}</p></div>
+        ${meter(c.p, t, it.v)}<p style="margin:10px 0 0">${tip}</p><p class="mute" style="margin:8px 0 0;font-size:12px">apertura ${fmt(c.p)} · soglia ${fmt(t)} · F1 ${Math.round(c.f1)} · F2 ${Math.round(c.f2)}</p></div>
         ${sess.combo >= 3 ? `<div style="text-align:center;font-weight:700">${I.flame} ${sess.combo} di fila</div>` : ''}
         <div class="spacer"></div>
         <div class="grid2"><button class="btn sec" data-act="play">${I.play} La tua voce</button><button class="btn sec" data-act="again">Riprova</button></div>
