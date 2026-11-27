@@ -2,6 +2,8 @@
 'use strict';
 (() => {
   const $app = document.getElementById('app');
+  const standalone = (window.matchMedia && matchMedia('(display-mode: standalone)').matches) || navigator.standalone === true;
+  if (!standalone) document.documentElement.classList.add('browser');
   const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const fmt = v => v.toFixed(2).replace('.', ',');
   const iso = d => d.toISOString().slice(0, 10);
@@ -320,6 +322,7 @@
     const cp = cs ? stageProg(cs) : null;
     $app.innerHTML = `<section class="screen">
       <div class="top"><div><div class="eyebrow">${new Date().toLocaleDateString('it-IT', { weekday: 'long', day: 'numeric', month: 'long' })}</div><h1>Oggi</h1></div><span class="pill">${I.flame}${st}</span></div>
+      ${standalone ? '' : `<div class="card" style="display:flex;gap:12px;align-items:center"><span style="font-size:15px"><b>Installa la app</b><br><span class="mute">Tocca Condividi › Aggiungi alla schermata Home: niente barra di Safari, più spazio.</span></span></div>`}
       <div class="card rings">${rings(g)}<div class="legend">
         <div><b style="color:var(--r1)">Pronuncia</b>${g.pronN}/2 sessioni</div>
         <div><b style="color:var(--r2)">Lessico</b>${g.lex ? 'ripasso fatto' : due + ' da ripassare'}</div>
