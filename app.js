@@ -321,7 +321,7 @@
     const due = dueCards().length;
     const cp = cs ? stageProg(cs) : null;
     $app.innerHTML = `<section class="screen">
-      <div class="top"><div><div class="eyebrow">${new Date().toLocaleDateString('it-IT', { weekday: 'long', day: 'numeric', month: 'long' })}</div><h1>Oggi</h1></div><span class="pill">${I.flame}${st}</span></div>
+      <div class="top" style="align-items:flex-end"><div><div class="eyebrow">${new Date().toLocaleDateString('it-IT', { weekday: 'long', day: 'numeric', month: 'long' })}</div><h1>Oggi</h1></div><span class="pill" style="margin-bottom:3px">${I.flame}${st}</span></div>
       ${standalone ? '' : `<div class="card" style="display:flex;gap:12px;align-items:center"><span style="font-size:15px"><b>Installa la app</b><br><span class="mute">Tocca Condividi › Aggiungi alla schermata Home: niente barra di Safari, più spazio.</span></span></div>`}
       <div class="card rings">${rings(g)}<div class="legend">
         <div><b style="color:var(--r1)">Pronuncia</b>${g.pronN}/2 sessioni</div>
