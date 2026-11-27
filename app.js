@@ -682,6 +682,6 @@
   });
   document.addEventListener('visibilitychange', () => { if (document.hidden) { Rec.stop(); Rec.release(); TTS.stop(); } });
 
-  if ('serviceWorker' in navigator) window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
+  if ('serviceWorker' in navigator) window.addEventListener('load', () => navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).catch(() => {}));
   render();
 })();
