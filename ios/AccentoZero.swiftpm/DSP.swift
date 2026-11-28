@@ -12,8 +12,16 @@ struct Calib: Codable, Equatable {
     var a: Formant
     var u: Formant
 
-    var isValid: Bool {
-        a.f1 > i.f1 * 1.2 && a.f1 > u.f1 * 1.2 && i.f2 > a.f2 && a.f2 > u.f2
+    var isValid: Bool { problems.isEmpty }
+
+    /// Welche Eichvokale nicht zusammenpassen (für eine gezielte Wiederholung)
+    var problems: [String] {
+        var p: [String] = []
+        if !(a.f1 > i.f1 * 1.15) { p.append("a non è abbastanza aperta rispetto alla i") }
+        if !(a.f1 > u.f1 * 1.15) { p.append("a non è abbastanza aperta rispetto alla u") }
+        if !(i.f2 > a.f2 * 1.1) { p.append("i non è abbastanza chiara (anteriore) rispetto alla a") }
+        if !(a.f2 > u.f2 * 1.1) { p.append("u non è abbastanza scura (posteriore) rispetto alla a") }
+        return p
     }
 }
 

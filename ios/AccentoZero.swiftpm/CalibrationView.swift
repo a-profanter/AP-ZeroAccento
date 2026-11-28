@@ -7,12 +7,15 @@ struct CalibrationView: View {
     @Environment(AudioManager.self) private var audio
     @Environment(\.dismiss) private var dismiss
 
-    private let steps: [(String, String)] = [("iii", "come in «vino», tenuta"), ("aaa", "come in «casa», tenuta"), ("uuu", "come in «luna», tenuta")]
+    private let steps: [(key: String, big: String, sub: String)] = [
+        ("i", "iii", "come in «vino», tenuta"), ("a", "aaa", "come in «casa», tenuta"), ("u", "uuu", "come in «luna», tenuta")
+    ]
     @State private var step = 0
-    @State private var got: [Formant] = []
+    @State private var got: [String: Formant] = [:]
     @State private var recording = false
     @State private var busy = false
     @State private var message: String? = nil
+    @State private var failed = false
 
     var body: some View {
         VStack(spacing: 16) {
@@ -29,16 +32,42 @@ struct CalibrationView: View {
             .padding(.top, 8)
             Text("Calibrazione").font(.footnote.weight(.semibold)).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
             Spacer()
-            Text(steps[step].0).font(.system(size: 72, weight: .bold, design: .rounded))
-            Text(steps[step].1 + " · circa 1 secondo").foregroundStyle(.secondary)
+            Text(steps[step].big).font(.system(size: 72, weight: .bold, design: .rounded))
+            Text(steps[step].sub + " · circa 1 secondo").foregroundStyle(.secondary)
+            if !got.isEmpty {
+                VStack(alignment: .leading, spacing: 4) {
+                    ForEach(steps, id: \.key) { s in
+                        if let f = got[s.key] {
+                            Text("\(s.key): F1 \(Int(f.f1)) · F2 \(Int(f.f2))").font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                        }
+                    }
+                }
+            }
             Spacer()
             if let m = message { Text(m).multilineTextAlignment(.center).card() }
-            if busy { ProgressView().frame(height: 92) } else { MicButton(recording: recording) { tap() } }
-            Text("Tocca e parla. Si ferma da solo.").font(.subheadline).foregroundStyle(.secondary)
+            if failed {
+                HStack(spacing: 8) {
+                    ForEach(Array(steps.enumerated()), id: \.offset) { i, s in
+                        Button("Ripeti \(s.key)") { redo(i) }.buttonStyle(.bordered).buttonBorderShape(.capsule)
+                    }
+                }
+                Button("Ricomincia da capo") { got = [:]; step = 0; failed = false; message = nil }
+                    .font(.subheadline)
+            } else {
+                if busy { ProgressView().frame(height: 92) } else { MicButton(recording: recording) { tap() } }
+                Text("Tocca e parla. Si ferma da solo.").font(.subheadline).foregroundStyle(.secondary)
+            }
         }
         .padding(.horizontal, 20)
         .padding(.bottom, 24)
         .background(Color(.systemGroupedBackground).ignoresSafeArea())
+    }
+
+    private func redo(_ i: Int) {
+        got[steps[i].key] = nil
+        step = i
+        failed = false
+        message = nil
     }
 
     @MainActor
@@ -60,12 +89,13 @@ struct CalibrationView: View {
                     message = clip.dead ? "Il microfono non ha registrato audio. Riprova." : "Non ho misurato la vocale. Tienila più a lungo e più forte."
                     return
                 }
-                got.append(f)
-                if step < 2 { step += 1; return }
-                let cal = Calib(i: got[0], a: got[1], u: got[2])
+                got[steps[step].key] = f
+                if let next = steps.indices.first(where: { got[steps[$0].key] == nil }) { step = next; return }
+                guard let i = got["i"], let a = got["a"], let u = got["u"] else { return }
+                let cal = Calib(i: i, a: a, u: u)
                 if !cal.isValid {
-                    got = []; step = 0
-                    message = "Le tre vocali non tornano. Riproviamo, con vocali ben distinte."
+                    failed = true
+                    message = "Le vocali non tornano: " + cal.problems.joined(separator: "; ") + ". Ripeti quella che ti sembra meno netta."
                     return
                 }
                 store.s.cal = cal
