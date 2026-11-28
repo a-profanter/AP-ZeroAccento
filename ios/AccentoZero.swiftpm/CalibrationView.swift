@@ -16,6 +16,7 @@ struct CalibrationView: View {
     @State private var busy = false
     @State private var message: String? = nil
     @State private var failed = false
+    @State private var aBack: Formant? = nil
 
     var body: some View {
         VStack(spacing: 16) {
@@ -80,10 +81,18 @@ struct CalibrationView: View {
                 let clip = try await audio.record(maxSec: 2.5)
                 recording = false
                 busy = true
-                let f = await Task.detached(priority: .userInitiated) { () -> Formant? in
-                    if clip.dead || !clip.started { return nil }
-                    return DSP.calibVowel(DSP.resample(clip.data, from: clip.rate))
+                let key = steps[step].key
+                let res = await Task.detached(priority: .userInitiated) { () -> (Formant?, Formant?) in
+                    if clip.dead || !clip.started { return (nil, nil) }
+                    let x = DSP.resample(clip.data, from: clip.rate)
+                    switch key {
+                    case "u": return (DSP.calibVowel(x, back: true), nil)
+                    case "a": return (DSP.calibVowel(x), DSP.calibVowel(x, back: true))
+                    default: return (DSP.calibVowel(x), nil)
+                    }
                 }.value
+                let f = res.0
+                if key == "a" { aBack = res.1 }
                 busy = false
                 guard let f = f else {
                     message = clip.dead ? "Il microfono non ha registrato audio. Riprova." : "Non ho misurato la vocale. Tienila più a lungo e più forte."
@@ -92,7 +101,7 @@ struct CalibrationView: View {
                 got[steps[step].key] = f
                 if let next = steps.indices.first(where: { got[steps[$0].key] == nil }) { step = next; return }
                 guard let i = got["i"], let a = got["a"], let u = got["u"] else { return }
-                let cal = Calib(i: i, a: a, u: u)
+                let cal = Calib(i: i, a: a, u: u, aBack: aBack)
                 if !cal.isValid {
                     failed = true
                     message = "Le vocali non tornano: " + cal.problems.joined(separator: "; ") + ". Ripeti quella che ti sembra meno netta."

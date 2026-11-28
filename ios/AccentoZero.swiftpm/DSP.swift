@@ -11,6 +11,9 @@ struct Calib: Codable, Equatable {
     var i: Formant
     var a: Formant
     var u: Formant
+    /// a, gemessen mit der Tiefband-Analyse für hintere Vokale (o, u)
+    var aBack: Formant? = nil
+    var aForBack: Formant { aBack ?? a }
 
     var isValid: Bool { problems.isEmpty }
 
@@ -18,9 +21,9 @@ struct Calib: Codable, Equatable {
     var problems: [String] {
         var p: [String] = []
         if !(a.f1 > i.f1 * 1.15) { p.append("a non è abbastanza aperta rispetto alla i") }
-        if !(a.f1 > u.f1 * 1.15) { p.append("a non è abbastanza aperta rispetto alla u") }
+        if !(aForBack.f1 > u.f1 * 1.15) { p.append("a non è abbastanza aperta rispetto alla u") }
         if !(i.f2 > a.f2 * 1.1) { p.append("i non è abbastanza chiara (anteriore) rispetto alla a") }
-        if !(a.f2 > u.f2 * 1.1) { p.append("u non è abbastanza scura (posteriore) rispetto alla a") }
+        if !(aForBack.f2 > u.f2 * 1.1) { p.append("u non è abbastanza scura (posteriore) rispetto alla a") }
         return p
     }
 }
@@ -47,11 +50,11 @@ enum DSP {
 
     // MARK: Grundbausteine
 
-    static func lpc(_ x: [Float], _ o: Int, _ n: Int) -> [Double]? {
+    static func lpc(_ x: [Float], _ o: Int, _ n: Int, order ORD: Int = DSP.ORD, pre: Double = 0.97) -> [Double]? {
         var y = [Double](repeating: 0, count: n)
         for i in 0..<n {
             let prev = i > 0 ? Double(x[o + i - 1]) : 0
-            y[i] = (Double(x[o + i]) - 0.97 * prev) * (0.54 - 0.46 * cos(2 * Double.pi * Double(i) / Double(n - 1)))
+            y[i] = (Double(x[o + i]) - pre * prev) * (0.54 - 0.46 * cos(2 * Double.pi * Double(i) / Double(n - 1)))
         }
         var r = [Double](repeating: 0, count: ORD + 1)
         for k in 0...ORD {
@@ -129,6 +132,23 @@ enum DSP {
         return (f[0], f[1])
     }
 
+    /// Tiefband-Analyse (5,5 kHz, Ordnung 8) für hintere Vokale: trennt F1 und F2 von o und u,
+    /// die bei der normalen Analyse oft verschmelzen oder wegen großer Bandbreite verloren gehen.
+    static func formantsLow(_ x2: [Float], _ o: Int) -> (Double, Double)? {
+        let n = N / 2
+        guard o >= 0, o + n <= x2.count, let a = lpc(x2, o, n, order: 8, pre: 0.5) else { return nil }
+        let fs = FS / 2
+        var f: [Double] = []
+        for (r, i) in roots(a) where i > 0 {
+            let fr = atan2(i, r) * fs / (2 * Double.pi)
+            let bw = -log(hypot(r, i)) * fs / Double.pi
+            if fr > 180 && fr < 2400 && bw < 700 { f.append(fr) }
+        }
+        f.sort()
+        if f.count < 2 || f[0] > 1050 { return nil }
+        return (f[0], f[1])
+    }
+
     static func median(_ v: [Double]) -> Double {
         let s = v.sorted()
         return s[s.count / 2]
@@ -143,9 +163,9 @@ enum DSP {
 
     // MARK: Abtastrate auf 11025 Hz bringen (Tiefpass + Dezimierung)
 
-    static func resample(_ x: [Float], from rate: Double) -> [Float] {
-        if abs(rate - FS) < 1 || x.isEmpty { return x }
-        let ratio = rate / FS
+    static func resample(_ x: [Float], from rate: Double, to target: Double = DSP.FS) -> [Float] {
+        if abs(rate - target) < 1 || x.isEmpty { return x }
+        let ratio = rate / target
         let fc = 0.45 / ratio
         let taps = 63, m = taps / 2
         var h = [Double](repeating: 0, count: taps)
@@ -214,14 +234,16 @@ enum DSP {
         var mean: Double { e / Double(n) }
     }
 
-    static func analyse(_ x: [Float]) -> (runs: [Run], voiced: Bool) {
+    static func analyse(_ x: [Float], back: Bool = false) -> (runs: [Run], voiced: Bool) {
         guard let F = frames(x) else { return ([], false) }
+        let x2 = back ? resample(x, from: FS, to: FS / 2) : []
         let voiced = F.pk - F.fl > 15
         let thr = pow(10, (F.fl + max(8, 0.3 * (F.pk - F.fl))) / 20)
         var fr: [(Double, Double, Double)?] = []
         for f in 0..<F.nf {
             if F.zc[f] > 0.22 || F.rms[f] < thr { fr.append(nil); continue }
-            if let v = formants(x, f * H) { fr.append((v.0, v.1, F.rms[f])) } else { fr.append(nil) }
+            let v = back ? formantsLow(x2, f * H / 2) : formants(x, f * H)
+            if let v = v { fr.append((v.0, v.1, F.rms[f])) } else { fr.append(nil) }
         }
         var runs: [Run] = []
         var cur: [(Double, Double, Double)] = []
@@ -249,17 +271,17 @@ enum DSP {
 
     // MARK: Messungen
 
-    static func calibVowel(_ x: [Float]) -> Formant? {
-        let runs = analyse(x).runs
+    static func calibVowel(_ x: [Float], back: Bool = false) -> Formant? {
+        let runs = analyse(x, back: back).runs
         guard let top = runs.max(by: { $0.e < $1.e }) else { return nil }
         return Formant(f1: top.f1, f2: top.f2)
     }
 
     /// Öffnungsgrad 0 = wie i bzw. u, 1 = wie a. Alle Übungswörter sind auf der ersten Silbe betont.
     static func openness(_ x: [Float], front: Bool, cal: Calib) -> Result<Measure, MeasureError> {
-        let (runs, voiced) = analyse(x)
+        let (runs, voiced) = analyse(x, back: !front)
         if !voiced { return .failure(.silence) }
-        let i = cal.i, a = cal.a, u = cal.u
+        let i = cal.i, a = front ? cal.a : cal.aForBack, u = cal.u
         func notA(_ r: Run) -> Bool { hypot(bark(r.f1) - bark(a.f1), bark(r.f2) - bark(a.f2)) > 1.2 }
         let ok = front ? runs.filter { $0.f2 > 0.95 * a.f2 && $0.f1 > 0.85 * i.f1 && notA($0) }
                        : runs.filter { $0.f2 < 0.95 * a.f2 && $0.f1 > 0.85 * u.f1 && notA($0) }

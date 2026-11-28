@@ -4,13 +4,13 @@ import Foundation
 let FS = DSP.FS
 var failures = 0
 
-func synth(_ f1: Double, _ f2: Double, _ dur: Double, amp: Double = 0.5) -> [Float] {
+func synth(_ f1: Double, _ f2: Double, _ dur: Double, amp: Double = 0.5, bw2: Double = 100) -> [Float] {
     let n = Int(dur * FS)
     var x = [Double](repeating: 0, count: n)
     var i = 0
     while i < n { x[i] = 1; i += 92 }
     var y = x
-    for (F, B) in [(f1, 80.0), (f2, 100.0), (2700.0, 150.0)] {
+    for (F, B) in [(f1, 80.0), (f2, bw2), (2700.0, 150.0)] {
         let r = exp(-Double.pi * B / FS), c = 2 * r * cos(2 * Double.pi * F / FS)
         var o = [Double](repeating: 0, count: n)
         for k in 0..<n { o[k] = y[k] + c * (k > 0 ? o[k - 1] : 0) - r * r * (k > 1 ? o[k - 2] : 0) }
@@ -32,8 +32,11 @@ func check(_ name: String, _ cond: Bool, _ info: String) {
 
 guard let ci = DSP.calibVowel(clip(synth(280, 2250, 0.8))),
       let ca = DSP.calibVowel(clip(synth(700, 1300, 0.8))),
-      let cu = DSP.calibVowel(clip(synth(300, 750, 0.8))) else { print("FAIL calibration"); exit(1) }
-let cal = Calib(i: ci, a: ca, u: cu)
+      let caB = DSP.calibVowel(clip(synth(700, 1300, 0.8)), back: true),
+      let cu = DSP.calibVowel(clip(synth(300, 750, 0.8, bw2: 450)), back: true) else { print("FAIL calibration"); exit(1) }
+let cal = Calib(i: ci, a: ca, u: cu, aBack: caB)
+check("u with wide F2 (back analysis)", cu.f2 < 1100, "\(cu)")
+if let cuN = DSP.calibVowel(clip(synth(300, 750, 0.8, bw2: 450))) { print("info normal analysis of same u: \(cuN)") }
 check("calib valid", cal.isValid, "\(cal)")
 
 func open(_ x: [Float], _ front: Bool) -> Double {
