@@ -36,6 +36,7 @@ guard let ci = DSP.calibVowel(clip(synth(280, 2250, 0.8))),
       let cu = DSP.calibVowel(clip(synth(300, 750, 0.8, bw2: 450)), back: true) else { print("FAIL calibration"); exit(1) }
 let cal = Calib(i: ci, a: ca, u: cu, aBack: caB)
 check("u with wide F2 (back analysis)", cu.f2 < 1100, "\(cu)")
+check("a back ≈ a normal", abs(caB.f1 - ca.f1) < 0.15 * ca.f1 && abs(caB.f2 - ca.f2) < 0.15 * ca.f2, "\(caB)")
 if let cuN = DSP.calibVowel(clip(synth(300, 750, 0.8, bw2: 450))) { print("info normal analysis of same u: \(cuN)") }
 check("calib valid", cal.isValid, "\(cal)")
 

@@ -242,7 +242,10 @@ enum DSP {
         var fr: [(Double, Double, Double)?] = []
         for f in 0..<F.nf {
             if F.zc[f] > 0.22 || F.rms[f] < thr { fr.append(nil); continue }
-            let v = back ? formantsLow(x2, f * H / 2) : formants(x, f * H)
+            // Hintere Vokale: normale Analyse, wenn sie ein plausibles F2 (< 1500 Hz) liefert,
+            // sonst Tiefband-Analyse (F2 von u/o verloren oder mit F3 verwechselt).
+            var v = formants(x, f * H)
+            if back, v == nil || v!.1 >= 1500 { v = formantsLow(x2, f * H / 2) }
             if let v = v { fr.append((v.0, v.1, F.rms[f])) } else { fr.append(nil) }
         }
         var runs: [Run] = []

@@ -72,16 +72,23 @@ final class AudioManager: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDe
     }
 
     /// Eine Audio-Sitzung für alles: Aufnahme und Wiedergabe, Lautsprecher, auch im Lautlos-Modus.
+    /// Beim Start im Hintergrund aufrufen: setActive kann den Haupt-Thread blockieren.
     func configure() {
-        guard !configured else { return }
+        lock.lock()
+        if configured { lock.unlock(); return }
+        configured = true
+        lock.unlock()
         let s = AVAudioSession.sharedInstance()
         do {
             try s.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker, .allowBluetoothA2DP])
             try s.setActive(true)
-            configured = true
         } catch {
             print("Audio session: \(error)")
         }
+    }
+
+    func configureInBackground() {
+        DispatchQueue.global(qos: .userInitiated).async { self.configure() }
     }
 
     func requestPermission() async -> Bool {

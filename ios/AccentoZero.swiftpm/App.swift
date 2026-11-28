@@ -31,7 +31,7 @@ struct AccentoZeroApp: App {
                 .environment(store)
                 .environment(nav)
                 .environment(AudioManager.shared)
-                .onAppear { AudioManager.shared.configure() }
+                .onAppear { AudioManager.shared.configureInBackground() }
         }
     }
 }
